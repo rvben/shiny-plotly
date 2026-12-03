@@ -1,3 +1,6 @@
+# The bundled Shinylive runtime constrains the supported dependency floors.
+ignore = ["shiny", "htmltools"]
+
 [cooldown]
 default = "7d"
 strict = true

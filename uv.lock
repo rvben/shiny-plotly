@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -1795,10 +1795,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "brotli", marker = "sys_platform != 'emscripten'", specifier = ">=1.2.1" },
-    { name = "htmltools", specifier = ">=0.7.0" },
+    { name = "htmltools", specifier = ">=0.5.2" },
     { name = "numpy", marker = "extra == 'resample'", specifier = ">=1.26" },
     { name = "plotly", specifier = ">=5.5" },
-    { name = "shiny", specifier = ">=1.9" },
+    { name = "shiny", specifier = ">=1.0" },
 ]
 provides-extras = ["resample"]
 

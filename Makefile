@@ -82,7 +82,7 @@ check-floor:
 		--rootdir=.. -c ../pyproject.toml .
 	rm -rf .floor-venv
 
-check: lock-check lint typecheck test test-browser check-wheel check-floor
+check: lock-check lint typecheck test test-browser check-wheel check-floor site-check
 
 # Measures shinywidgets against this package on identical apps (bench/run.py) and
 # prints a Markdown table; raw numbers land in bench/results.json. Needs the bench
@@ -128,8 +128,7 @@ bench-updates:
 bench-drawing:
 	uv run python -m bench.drawing $(BENCH_ARGS)
 
-# Pinned: the demo build runs only in the Pages workflow, so a shinylive release
-# could break the deploy with no CI run ever having seen it. Bump deliberately.
+# Pin the runtime used to test and deploy the Pages demo.
 SHINYLIVE_VERSION := 0.8.11
 SITE_PORT := 8008
 SITE_URL ?= http://127.0.0.1:$(SITE_PORT)
@@ -151,8 +150,8 @@ site: build
 # Proves the export in two passes. shinylive-check judges the boot generically
 # (console and page errors, output errors, a screenshot artifact on failure).
 # tools/site_check.py serves both checks on SITE_PORT, then proves the stream ticks
-# and the Explore tab draws. The Pages workflow runs this before
-# rebuilding with the public URL and deploying.
+# and the Explore tab draws. The required CI workflow runs this before merging
+# pull requests and before Pages builds against the public URL.
 site-check: site
 	mkdir -p tmp
 	uv run python tools/site_check.py --check-boot --site site --url $(SITE_URL)

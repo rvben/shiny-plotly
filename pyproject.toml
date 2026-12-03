@@ -30,9 +30,9 @@ classifiers = [
 # to_html(div_id=...), shiny 1.0 is the oldest release the suite runs against, and
 # htmltools 0.5.2 is what shiny 1.0 itself requires.
 dependencies = [
-  "shiny>=1.9",
+  "shiny>=1.0",
   "plotly>=5.5",
-  "htmltools>=0.7.0",
+  "htmltools>=0.5.2",
   # plotly.min.js is served brotli-compressed, about 17% smaller than gzip. Under pyodide
   # there is nothing to compress (the bundle comes from the shinylive export) and the route
   # is skipped, so the marker keeps a 307 kB wasm wheel out of every exported app.

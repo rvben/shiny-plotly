@@ -40,21 +40,7 @@ jobs:
       - name: Sync
         run: make sync
 
-      - name: Install Chromium
-        run: make browsers PLAYWRIGHT_ARGS=--with-deps
-
-      - name: Build the site and prove it renders
-        run: make site-check
-
-      - name: Keep the evidence when the boot check fails
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: boot-failure
-          path: tmp/boot-failure.png
-          if-no-files-found: ignore
-
-      - name: Rebuild against the public URL
+      - name: Build against the public URL
         run: make site SITE_URL=https://rvben.github.io/shiny-plotly
 
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
@@ -74,7 +60,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 
-  # The build job checks the local-URL export; what ships is the public-URL rebuild,
+  # The test job checks the local-URL export. The deployed build uses the public URL,
   # whose wheel URL only exists once deployed. Probe the live site so a deploy that
   # boots broken fails the workflow instead of sitting green.
   verify:
