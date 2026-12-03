@@ -53,12 +53,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="the URL the site was built for")
     parser.add_argument("--site", type=Path, help="exported site directory to serve at --url")
+    parser.add_argument(
+        "--check-boot", action="store_true", help="run the generic boot check first"
+    )
     args = parser.parse_args()
 
     server = serve(args.site, args.url) if args.site else None
     errors: list[str] = []
     try:
-        if server is not None:
+        if args.check_boot:
             boot = run_check(args.url, screenshot="tmp/boot-failure.png")
             print(json.dumps(asdict(boot), indent=2))
             if not boot.ok:

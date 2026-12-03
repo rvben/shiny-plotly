@@ -155,7 +155,7 @@ site: build
 # rebuilding with the public URL and deploying.
 site-check: site
 	mkdir -p tmp
-	uv run python tools/site_check.py --site site --url $(SITE_URL)
+	uv run python tools/site_check.py --check-boot --site site --url $(SITE_URL)
 
 # Probes the deployed demo after the Pages deploy. The public-URL rebuild that
 # actually ships can only be proven live (its wheel URL does not exist before the
@@ -164,8 +164,8 @@ site-check: site
 # one. Anything less here is a weaker proof of the more important artifact.
 PAGES_URL ?= https://rvben.github.io/shiny-plotly/
 site-verify:
-	uv run shinylive-check $(PAGES_URL)
-	uv run python tools/site_check.py --url $(PAGES_URL)
+	mkdir -p tmp
+	uv run python tools/site_check.py --check-boot --url $(PAGES_URL)
 
 # The version in pyproject.toml, the single source for the package version.
 version:

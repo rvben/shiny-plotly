@@ -13,10 +13,6 @@ from pathlib import Path
 
 MAKEFILE = Path(__file__).parent.parent / "Makefile"
 
-# The programs that judge the demo, as each appears in a recipe line: a generic
-# boot check, and the probe for what this app in particular has to do.
-PROBES = ("shinylive-check", "tools/site_check.py")
-
 
 def recipe(target: str) -> list[str]:
     """The command lines of `target`: the tab-indented lines that follow it."""
@@ -34,17 +30,8 @@ def recipe(target: str) -> list[str]:
     return lines
 
 
-def probes(target: str) -> set[str]:
-    return {probe for probe in PROBES if any(probe in line for line in recipe(target))}
-
-
-def test_the_live_check_proves_everything_the_pre_deploy_check_does():
-    before = probes("site-check")
-    # Named, not derived: a parser that found nothing would make the comparison
-    # below vacuously true, and a check that passes by finding nothing is the
-    # failure this file is about.
-    assert before == set(PROBES), f"site-check no longer runs {set(PROBES) - before}"
-    assert not before - probes("site-verify"), (
-        f"site-verify does not run {before - probes('site-verify')}, so what ships "
-        "is proven less than what was built"
-    )
+def test_both_pages_targets_run_the_boot_and_render_checks():
+    for target in ("site-check", "site-verify"):
+        assert any("tools/site_check.py --check-boot " in line for line in recipe(target)), (
+            f"{target} must run both the generic boot and the tab rendering checks"
+        )
