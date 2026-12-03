@@ -30,13 +30,13 @@ classifiers = [
 # to_html(div_id=...), shiny 1.0 is the oldest release the suite runs against, and
 # htmltools 0.5.2 is what shiny 1.0 itself requires.
 dependencies = [
-  "shiny>=1.0",
+  "shiny>=1.9",
   "plotly>=5.5",
-  "htmltools>=0.5.2",
+  "htmltools>=0.7.0",
   # plotly.min.js is served brotli-compressed, about 17% smaller than gzip. Under pyodide
   # there is nothing to compress (the bundle comes from the shinylive export) and the route
   # is skipped, so the marker keeps a 307 kB wasm wheel out of every exported app.
-  "brotli>=1.1; sys_platform != 'emscripten'",
+  "brotli>=1.2.1; sys_platform != 'emscripten'",
 ]
 
 [project.optional-dependencies]
@@ -52,19 +52,19 @@ Issues     = "https://github.com/rvben/shiny-plotly/issues"
 [dependency-groups]
 bench = [
     "anywidget>=0.11.0",
-    "shinywidgets>=0.8.1",
+    "shinywidgets>=0.8.2",
 ]
 dev = [
   "pytest>=8",
   "pytest-cov>=5",
-  "ruff>=0.6",
-  "pyright>=1.1.380",
-  "httpx2>=2.12.0",
-  "pytest-playwright>=0.9.0",
+  "ruff>=0.17",
+  "pyright>=1.1.414",
+  "httpx2>=2.14.0",
+  "pytest-playwright>=0.10.0",
   "numpy>=1.26",
-  "shinylive-check>=0.1.0",
+  "shinylive-check>=0.2.1",
   "pandas>=2",
-  "pytz>=2026.4",
+  "pytz>=2026.6",
 ]
 
 # uv's default cache keys for a local build are the metadata files only, so a source-only
@@ -73,6 +73,7 @@ dev = [
 [tool.uv]
 exclude-newer = "7 days"
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*" }]
+constraint-dependencies = ["urllib3>=2.8.0", "certifi>=2026.11.20", "opentelemetry-api>=1.45.2", "setuptools>=84.2.1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/shiny_plotly"]
