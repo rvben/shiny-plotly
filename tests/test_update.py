@@ -95,7 +95,15 @@ def custom_messages(client: TestClient) -> list[dict]:
 @pytest.fixture(scope="module")
 def messages() -> list[dict]:
     with TestClient(make_app()) as client:
-        return custom_messages(client)
+        received = custom_messages(client)
+
+    # Shiny can schedule the two effects in either order. The messages emitted
+    # by each effect must still arrive in the order that effect sent them.
+    root = [message for message in received if message["id"] == "fig"]
+    module = [message for message in received if message["id"] == "m-fig"]
+    assert len(root) == 13
+    assert len(module) == 1
+    return root + module
 
 
 def test_extend_traces_sends_plotly_serialised_data_indices_and_max_points(messages):

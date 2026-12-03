@@ -83,6 +83,12 @@ def server_url() -> Iterator[str]:
     thread.join(timeout=5)
 
 
+@pytest.fixture(scope="session")
+def base_url(server_url: str) -> str:
+    """Point Playwright at the server owned by this test suite."""
+    return server_url
+
+
 @pytest.fixture
 def errors(page: Page) -> Iterator[list[str]]:
     """Console errors and uncaught exceptions raised while a test drives the page."""
