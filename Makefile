@@ -149,14 +149,12 @@ site: build
 	cp dist/*.whl site/wheels/
 
 # Proves the export in two passes. shinylive-check judges the boot generically
-# (console and page errors, output errors, a screenshot artifact on failure; it must
-# serve on SITE_PORT because the export references its wheel by that absolute URL).
-# tools/site_check.py then proves the app-specific behavior a boot check cannot:
-# the stream ticks and the Explore tab draws. The Pages workflow runs this before
+# (console and page errors, output errors, a screenshot artifact on failure).
+# tools/site_check.py serves both checks on SITE_PORT, then proves the stream ticks
+# and the Explore tab draws. The Pages workflow runs this before
 # rebuilding with the public URL and deploying.
 site-check: site
 	mkdir -p tmp
-	uv run shinylive-check site --port $(SITE_PORT) --screenshot tmp/boot-failure.png
 	uv run python tools/site_check.py --site site --url $(SITE_URL)
 
 # Probes the deployed demo after the Pages deploy. The public-URL rebuild that

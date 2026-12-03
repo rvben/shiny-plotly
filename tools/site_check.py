@@ -16,21 +16,28 @@ from __future__ import annotations
 import argparse
 import functools
 import http.server
+import json
 import sys
 import threading
 import time
+from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import Frame, Page, sync_playwright
+from shinylive_check import run_check
 
 BOOT_TIMEOUT_SECONDS = 180
 STREAM = "document.querySelector('#stream .plotly-graph-div')"
 
 
+class SiteRequestHandler(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+
 def serve(site: Path, url: str) -> http.server.ThreadingHTTPServer:
     parsed = urlparse(url)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(site))
+    handler = functools.partial(SiteRequestHandler, directory=str(site))
     address = (parsed.hostname or "127.0.0.1", parsed.port or 80)
     server = http.server.ThreadingHTTPServer(address, handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -49,9 +56,15 @@ def main() -> int:
     args = parser.parse_args()
 
     server = serve(args.site, args.url) if args.site else None
-    started = time.monotonic()
     errors: list[str] = []
     try:
+        if server is not None:
+            boot = run_check(args.url, screenshot="tmp/boot-failure.png")
+            print(json.dumps(asdict(boot), indent=2))
+            if not boot.ok:
+                return 1
+
+        started = time.monotonic()
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_page()

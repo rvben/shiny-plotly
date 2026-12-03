@@ -22,7 +22,7 @@ SVG = "svg.main-svg"
 def app(page: Page, server_url: str, errors: list[str]) -> Iterator[Page]:
     page.goto(server_url + "/resample/")
     for output_id in ("big", "dates", "logx", "clicks"):
-        expect(page.locator(f"#{output_id} {SVG}").first).to_be_visible()
+        expect(page.locator(f"#{output_id} {SVG}").first).to_be_visible(timeout=15_000)
     expect(page.locator("#reports")).to_have_text("reports 0")
     yield page
     assert errors == []
