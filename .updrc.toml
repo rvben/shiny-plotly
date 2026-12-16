@@ -7,3 +7,14 @@ strict = true
 
 [automation]
 security_remediation = true
+
+[audit]
+# orjson has no release that fixes these advisories (3.13.0, the latest, is
+# still affected). It arrives only through shiny; this project never imports it.
+# The expiry forces a review once a fixed release can be adopted.
+ignore-advisories = [
+  { id = "PYSEC-2026-4403", reason = "No fixed orjson release exists; transitive via shiny, not imported by this project.", expires = "2027-01-31" },
+  { id = "PYSEC-2026-4404", reason = "No fixed orjson release exists; transitive via shiny, not imported by this project.", expires = "2027-01-31" },
+  { id = "PYSEC-2026-4405", reason = "No fixed orjson release exists; transitive via shiny, not imported by this project.", expires = "2027-01-31" },
+  { id = "PYSEC-2026-4406", reason = "No fixed orjson release exists; transitive via shiny, not imported by this project.", expires = "2027-01-31" },
+]
