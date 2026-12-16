@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   remediate:
-    uses: rvben/upd/.github/workflows/dependency-remediation.yml@b52729696fb652040b2fa73f81bcb06f1bcf7ca0 # v0.18.8
+    uses: rvben/upd/.github/workflows/dependency-remediation.yml@cad6d39f8fe0f705dbc33316a21db00b465cab4a # v0.18.13
     with:
       langs: python
       paths: pyproject.toml
