@@ -1,7 +1,9 @@
 """Compressed, immutable serving of plotly.min.js, from every app's first request on."""
 
+import concurrent.futures
 import gzip
 import importlib.metadata
+import json
 import logging
 import pathlib
 import threading
@@ -15,7 +17,7 @@ import pytest
 from packaging.requirements import Requirement
 from shiny import App, Inputs, Outputs, Session, render, ui
 from shiny.express import wrap_express_app
-from starlette.testclient import TestClient
+from starlette.testclient import TestClient, WebSocketTestSession
 
 from shiny_plotly import (
     _serve,
@@ -50,20 +52,42 @@ def strip_route(app: App) -> None:
     routes[:] = [r for r in routes if getattr(r, "name", None) != _serve.ROUTE_NAME]
 
 
-def start_session(client: TestClient, output_id: str = "fig") -> None:
+def receive(ws: WebSocketTestSession, waiting_for: str, timeout: float) -> dict:
+    """The session's next message, failing the test when none is read in time.
+
+    ``ws.receive_json()`` waits without a limit. The limit is kept by the calling thread: a
+    timer on the session's own event loop would wake that loop, and so hide a missed wake-up.
+    """
+    pending = ws.portal.start_task_soon(ws._send_rx.receive)
+    try:
+        message = pending.result(timeout=timeout)
+    except concurrent.futures.TimeoutError:
+        pending.cancel()
+        pytest.fail(f"the session sent no message for {timeout} s while waiting for {waiting_for}")
+    assert message["type"] == "websocket.send", message
+    return json.loads(message["text"])
+
+
+def start_session(client: TestClient, output_id: str = "fig", timeout: float = 30) -> None:
     """Connect like the browser does and wait for the first flush carrying the output."""
     with client.websocket_connect("/websocket/") as ws:
-        ws.receive_json()
+        receive(ws, "the session's config", timeout)
         ws.send_json({"method": "init", "data": {f".clientdata_output_{output_id}_hidden": False}})
         for _ in range(50):
-            msg = ws.receive_json()
+            msg = receive(ws, f"output {output_id!r}", timeout)
             if "values" in msg and output_id in msg["values"]:
                 return
         pytest.fail("no output values flushed after init")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def client():
+    """An app of the test's own, closed before the next test starts another.
+
+    Shiny keeps one reactive environment per process, so while two apps run on event loops of
+    their own, either loop can flush the other's sessions. A message sent that way can leave
+    the loop that has to read it asleep, and then the session waits forever.
+    """
     with TestClient(make_app()) as client:
         start_session(client)
         assert _serve.bundle().wait(timeout=30), "compression did not finish"
@@ -133,6 +157,13 @@ def test_head_requests_carry_the_same_headers(client):
     assert resp.headers["content-encoding"] == "gzip"
     assert resp.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert resp.content == b""
+
+
+def test_a_session_that_stays_silent_fails_instead_of_waiting_forever(client):
+    with pytest.raises(pytest.fail.Exception, match=r"sent no message for 0\.5 s"):
+        start_session(client, "missing", timeout=0.5)
+
+    start_session(client)  # the app still answers after a session that was given up on
 
 
 def test_the_route_is_installed_once_per_app(client):
