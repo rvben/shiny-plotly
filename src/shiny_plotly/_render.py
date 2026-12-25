@@ -7,7 +7,6 @@ from typing import Any
 
 import plotly.io as pio
 from htmltools import Tag, css, tags
-from plotly.basedatatypes import BaseFigure
 from plotly.io.json import to_json_plotly
 from shiny.module import resolve_id
 from shiny.render.renderer import Jsonifiable, Renderer, ValueFn
@@ -17,7 +16,8 @@ from shiny.ui.fill import as_fill_item, as_fillable_container
 
 from ._bundle import check_figure
 from ._deps import plotly_js, shiny_plotly_js
-from ._html import DEFAULT_CONFIG, Figure, as_fig_dict, encode_figure_arrays, fill_in_margins
+from ._encode import prepare_figure
+from ._html import DEFAULT_CONFIG, Figure, arrays_are_encoded, as_fig_dict, fill_in_margins
 from ._serve import enable_compressed_plotly_js
 from ._validate import as_positive_int
 from ._views import output_view
@@ -418,9 +418,7 @@ class render_plotly(Renderer[Figure]):
             state.sampled = None
         return value
 
-    async def _resample(
-        self, fig_dict: dict[str, Any], *, owned_arrays: bool
-    ) -> tuple[dict[str, Any], Any]:
+    def _resample(self, fig_dict: dict[str, Any]) -> tuple[dict[str, Any], Any]:
         """The figure with long traces sampled, and what the browser needs to know of it."""
         from ._resample import full_index_maps, resample_figure, watch_view
 
@@ -430,7 +428,7 @@ class render_plotly(Renderer[Figure]):
             state = output_view(*output)
             state.revision += 1
             state.sampled = None
-        fig_dict, record = resample_figure(fig_dict, self.resample, owned_arrays=owned_arrays)
+        fig_dict, record = resample_figure(fig_dict, self.resample)
         if not record.series:
             return fig_dict, None
         revision = None
@@ -447,31 +445,35 @@ class render_plotly(Renderer[Figure]):
         }
 
     async def transform(self, value: Figure) -> Jsonifiable:
-        fig_dict = as_fig_dict(value, preserve_arrays=self.resample is not None)
+        # The figure is read in place rather than copied, so it has to be serialised before
+        # the first await: from there on, app code may run and change it.
+        fig_dict = as_fig_dict(value)
         check_figure(fig_dict)
         if self.figurewidget_margins:
             fill_in_margins(fig_dict)
         resampled = None
         if self.resample is not None:
-            fig_dict, resampled = await self._resample(
-                fig_dict, owned_arrays=isinstance(value, BaseFigure)
-            )
-            if isinstance(value, BaseFigure):
-                encode_figure_arrays(
-                    fig_dict, sampled_traces=() if resampled is None else resampled["index_maps"]
-                )
-        themes_json, theme_keys = self._themes_json, None
+            fig_dict, resampled = self._resample(fig_dict)
         if self._theme_templates:
             # The browser picks the mode's template; the one the figure baked in at
             # construction would only add dead weight and a flash of the wrong theme.
+            # Resampling still reads it: axis types can come from a template.
             fig_dict["layout"].pop("template", None)
+        fig_dict = prepare_figure(
+            fig_dict,
+            encode=arrays_are_encoded(value),
+            sampled_traces=() if resampled is None else resampled["index_maps"],
+        )
+        # Serialised by plotly, not Shiny: numpy and pandas values, datetimes and NaN only
+        # work through plotly's encoder.
+        figure = to_json_plotly(fig_dict)
+        themes_json, theme_keys = self._themes_json, None
+        if self._theme_templates:
             theme_keys = await self._cache_templates()
             if theme_keys is not None:
                 themes_json = None
         return {
-            # Serialised by plotly, not Shiny: numpy and pandas values, datetimes and the
-            # compact base64 array encoding only work through plotly's encoder.
-            "figure": pio.to_json(fig_dict, validate=False, remove_uids=False),
+            "figure": figure,
             "config": {**DEFAULT_CONFIG, **(self.config or {})},
             "height": self.height,
             "width": self.width,

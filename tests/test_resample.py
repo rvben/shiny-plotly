@@ -5,12 +5,14 @@ import datetime
 import math
 import warnings
 from itertools import pairwise
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 import pytest
 
+from shiny_plotly._html import as_fig_dict
 from shiny_plotly._resample import as_array, resample_figure, sample, view_update
 
 
@@ -286,7 +288,7 @@ BUDGET = 50
 
 def resampled(fig, budget: int = BUDGET):
     """The figure dict sent, the record kept, and any warning, for ``fig`` as rendered."""
-    fig_dict = fig.to_dict() if isinstance(fig, go.Figure) else fig
+    fig_dict = as_fig_dict(fig)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         sent, record = resample_figure(fig_dict, budget)
@@ -354,24 +356,53 @@ def test_the_callers_figure_is_not_written_to():
     assert np.array_equal(as_array(before_y), values), "still the complete original data"
 
 
-@pytest.mark.parametrize("owned", [False, True])
+def as_series(values):
+    return pd.Series(values, copy=False)
+
+
 @pytest.mark.parametrize("log_y", [False, True])
-def test_owned_snapshots_can_be_reused_but_log_masking_never_writes_to_them(owned, log_y):
+@pytest.mark.parametrize("container", [np.asarray, as_series, list, tuple])
+def test_the_record_owns_its_data_and_log_masking_does_not_reach_it(container, log_y):
     x = np.arange(N, dtype=float)
     y = x - 10
-    x.flags.writeable = y.flags.writeable = False
-    fig = {"data": [{"x": x, "y": y}], "layout": {"yaxis": {"type": "log" if log_y else "linear"}}}
+    color = x * 2
+    layout = {"yaxis": {"type": "log" if log_y else "linear"}}
+    trace = {"x": container(x), "y": container(y), "marker": {"color": container(color)}}
 
-    _, record = resample_figure(fig, BUDGET, owned_arrays=owned)
+    sent, record = resample_figure({"data": [trace], "layout": layout}, BUDGET)
+    x[:] = y[:] = color[:] = -1  # reaches the trace through a container that shares it
 
     series = record.series[0]
-    assert np.shares_memory(series.coords, x) == owned
-    assert np.shares_memory(series.y, y) == (owned and not log_y)
-    np.testing.assert_array_equal(y, x - 10)
-    if log_y:
-        assert np.isnan(series.y[:11]).all()
-    else:
-        np.testing.assert_array_equal(series.y, y)
+    np.testing.assert_array_equal(series.coords, np.arange(N))
+    np.testing.assert_array_equal(series.y[11:], np.arange(1, N - 10))
+    np.testing.assert_array_equal(np.isnan(series.y[:11]), log_y)
+    np.testing.assert_array_equal(series.arrays["x"], np.arange(N))
+    np.testing.assert_array_equal(series.arrays["y"], np.arange(N) - 10)
+    np.testing.assert_array_equal(series.arrays["marker.color"], np.arange(N) * 2)
+    np.testing.assert_array_equal(sent["data"][0]["y"], record.overview[0] - 10)
+
+
+def test_the_record_keeps_one_copy_of_float_data():
+    x = np.arange(N, dtype=float)
+
+    _, record = resample_figure({"data": [{"x": x, "y": x}]}, BUDGET)
+
+    series = record.series[0]
+    assert series.coords is series.arrays["x"]
+    assert series.y is series.arrays["y"]
+
+
+def test_the_record_owns_mutable_per_point_values():
+    points = [{"tags": [i]} for i in range(N)]
+    custom = np.empty(N, dtype=object)
+    custom[:] = points
+    for customdata in (points, custom):
+        fig = go.Figure(line(customdata=customdata))
+
+        _, record, _ = resampled(fig)
+        cast(Any, fig.data[0]).customdata[7]["tags"].append("later")
+
+        assert record.series[0].arrays["customdata"][7] == {"tags": [7]}
 
 
 def test_sortedness_validation_does_not_overflow_for_finite_extreme_coordinates():
@@ -866,7 +897,7 @@ def test_native_date_coordinates_preserve_units_strides_and_independent_ownershi
         x = x.astype(x.dtype.newbyteorder(">"))
     before = x.copy()
     x.flags.writeable = False
-    coordinates = axis_coordinates(x, copy=False)
+    coordinates = axis_coordinates(x)
     np.testing.assert_array_equal(coordinates, expected)
     assert not np.shares_memory(x, coordinates)
     coordinates[:] = 0

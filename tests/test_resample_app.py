@@ -19,7 +19,6 @@ from shiny.types import SilentOperationInProgressException
 from starlette.testclient import TestClient
 
 from shiny_plotly import extend_traces, output_plotly, relayout, render_plotly, restyle
-from shiny_plotly._html import as_fig_dict, encode_figure_arrays, plotly_utils
 from shiny_plotly._resample import as_array, resample_figure
 from shiny_plotly._views import OutputView, _outputs
 
@@ -356,28 +355,6 @@ def test_outside_a_session_the_overview_is_sent_with_no_revision():
     assert len(value["resample"]["index_maps"]["0"]) <= BUDGET
 
 
-@pytest.mark.parametrize("frames", [False, True])
-def test_native_figure_conversion_preserves_properties_and_copies_arrays(frames):
-    figure = long_figure()
-    figure.update_layout(title="Original", xaxis={"range": [10, 20]})
-    if frames:
-        figure.frames = [go.Frame(name="next", data=[go.Scatter(y=np.arange(5.0))])]
-    before = pio.to_json(figure)
-
-    native = as_fig_dict(figure, preserve_arrays=True)
-
-    assert isinstance(native["data"][0]["x"], np.ndarray)
-    np.testing.assert_array_equal(native["data"][0]["x"], figure.data[0]["x"])
-    encoded = as_fig_dict(figure, preserve_arrays=True)
-    encode_figure_arrays(encoded)
-    assert pio.to_json(encoded, validate=False) == before
-    native["data"][0]["y"][0] = 999
-    native["layout"]["xaxis"]["range"][0] = 99
-    if frames:
-        native["frames"][0]["data"][0]["y"][0] = 999
-    assert pio.to_json(figure) == before, "sampling and layout edits cannot mutate the figure"
-
-
 @pytest.mark.parametrize("from_dict", [False, True])
 def test_resampling_skips_full_figure_encoding_without_changing_the_sample(monkeypatch, from_dict):
     figure = long_figure()
@@ -400,15 +377,22 @@ def test_resampling_skips_full_figure_encoding_without_changing_the_sample(monke
         run(render_plotly(resample=BUDGET).transform(before if from_dict else figure)),
     )
 
-    assert rendered["figure"] == expected_json
+    assert json.loads(rendered["figure"]) == json.loads(cast(str, expected_json))
     assert rendered["resample"]["index_maps"]["0"] == record.overview[0].tolist()
     np.testing.assert_array_equal(trace.y, as_array(before["data"][0]["y"]))
 
 
-def test_native_arrays_still_serialize_without_plotlys_binary_encoder(monkeypatch):
-    monkeypatch.delattr(plotly_utils, "convert_to_base64", raising=False)
-    native = {"data": [{"type": "scatter", "y": np.arange(3.0)}], "layout": {}}
+def test_a_themed_figure_is_sampled_on_the_axes_its_template_sets():
+    """The template is left out of the payload, but only after the sampler has read it."""
+    template = {"layout": {"yaxis": {"type": "log"}}}
+    figure = long_figure().update_layout(template=template)
+    themed = render_plotly(resample=BUDGET, theme=(template, template))
 
-    encode_figure_arrays(native)
+    plain, sent = (
+        cast(dict[str, Any], run(renderer.transform(figure)))
+        for renderer in (render_plotly(resample=BUDGET), themed)
+    )
 
-    assert json.loads(cast(str, pio.to_json(native, validate=False)))["data"][0]["y"] == [0, 1, 2]
+    assert "template" not in json.loads(sent["figure"])["layout"]
+    assert json.loads(sent["figure"])["data"] == json.loads(plain["figure"])["data"]
+    assert sent["resample"] == plain["resample"]

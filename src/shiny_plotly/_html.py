@@ -1,20 +1,18 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping
-from copy import deepcopy
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, cast
 
 import plotly.io as pio
-from _plotly_utils import utils as plotly_utils
 from htmltools import HTML, Tag, TagList, css, tags
 from plotly.basedatatypes import BaseFigure
 
 from ._bundle import check_figure
 from ._deps import plotly_js, shiny_plotly_js
+from ._encode import prepare_figure
 from ._serve import enable_for_current_session
-from ._snapshot import snapshot
 
 __all__ = ("FIGUREWIDGET_MARGINS", "fig_to_ui")
 
@@ -86,6 +84,7 @@ def fig_to_ui(
     check_figure(fig_dict)
     if figurewidget_margins:
         fill_in_margins(fig_dict)
+    fig_dict = prepare_figure(fig_dict, encode=arrays_are_encoded(fig))
     if div_id is None:
         div_id = "plotly-" + uuid.uuid4().hex
 
@@ -107,59 +106,44 @@ def fig_to_ui(
     return TagList(plotly_js(), shiny_plotly_js(), container)
 
 
-def as_fig_dict(fig: Figure, *, preserve_arrays: bool = False) -> dict[str, Any]:
+def as_fig_dict(fig: Figure) -> dict[str, Any]:
     """
     The figure as a plain dict carrying a ``layout`` dict, whichever way it was given.
 
-    Everything downstream reaches into ``layout`` (to fill in margins, to drop a baked-in
-    template), so it is made a dict here rather than guarded against at each of them.
+    The dict and its ``layout`` are new, so margins can be filled in and a baked-in template
+    dropped. Everything below them is the caller's own, shared rather than copied: read it,
+    never write to it, and be done with it before app code can run again.
     """
-    # Figure.to_dict() does no validation (the figure was validated when built), and always
-    # carries a layout; a dict is passed through as the caller's JSON, so pio.to_html gets
-    # validate=False and never reconstructs a Figure from it.
     if isinstance(fig, BaseFigure):
-        if preserve_arrays:
-            if type(fig).to_dict is not BaseFigure.to_dict:
-                return deepcopy(fig.to_dict())  # respect custom Figure serializers
-            # Figure.to_dict() encodes full numpy arrays as base64 in plotly 6. A
-            # sampler would immediately decode them again. The public component
-            # serializers copy the same properties while retaining native arrays,
-            # so sampling can run before encoding anything sent to the browser.
-            result = {
-                "data": [snapshot(trace) for trace in cast(Any, fig).data],
-                "layout": snapshot(fig.layout),
-            }
-            if fig.frames:
-                result["frames"] = [snapshot(frame) for frame in fig.frames]
-            return result
-        return fig.to_dict()
-    if isinstance(fig, dict):
-        return {**fig, "layout": dict(fig.get("layout") or {})}
-    raise TypeError(
-        f"shiny-plotly expects a plotly go.Figure (or its dict), got {type(fig).__name__}"
-    )
-
-
-def encode_figure_arrays(fig_dict: dict[str, Any], *, sampled_traces: Iterable[str] = ()) -> None:
-    """Apply Plotly's figure array encoding after sampling, when the version supports it."""
-    # Plotly exposes no public raw-array Figure serializer or standalone typed-array
-    # encoder. Reuse exactly the conversion its Figure.to_dict() calls, rather than
-    # reconstructing and revalidating a Figure or duplicating dtype/shape rules. Plotly
-    # 5 has no binary conversion; its JSON encoder already handles native arrays.
-    convert = getattr(plotly_utils, "convert_to_base64", None)
-    if convert is not None:
-        # Keep sampled trace encoding unchanged. Whole traces, layout arrays and
-        # frames retain Plotly's compact binary representation. The wrapper shares
-        # their copied properties.
-        sampled = set(sampled_traces)
-        convert(
-            {
-                **fig_dict,
-                "data": [
-                    trace for i, trace in enumerate(fig_dict["data"]) if str(i) not in sampled
-                ],
-            }
+        fig_dict = _figure_properties(fig)
+    elif isinstance(fig, dict):
+        # The caller's JSON: passed on as it is, never rebuilt into a Figure.
+        fig_dict = fig
+    else:
+        raise TypeError(
+            f"shiny-plotly expects a plotly go.Figure (or its dict), got {type(fig).__name__}"
         )
+    return {**fig_dict, "layout": dict(fig_dict.get("layout") or {})}
+
+
+def arrays_are_encoded(fig: Figure) -> bool:
+    """Whether plotly makes the dict of ``fig``, and so encodes its arrays. A dict, or what a
+    subclass's own ``to_dict()`` returns, is sent with its arrays as they are."""
+    return isinstance(fig, BaseFigure) and type(fig).to_dict is BaseFigure.to_dict
+
+
+def _figure_properties(fig: BaseFigure) -> dict[str, Any]:
+    """What ``fig.to_dict()`` holds, before it copies the figure and encodes its arrays."""
+    data, layout = getattr(fig, "_data", None), getattr(fig, "_layout", None)
+    if not arrays_are_encoded(fig) or not isinstance(data, list) or not isinstance(layout, dict):
+        # A subclass with its own idea of its dict, or a plotly that stores figures in
+        # another way: the public method is right for both.
+        return fig.to_dict()
+    properties: dict[str, Any] = {"data": data, "layout": layout}
+    frames = [frame._props for frame in cast(Any, fig)._frame_objs]
+    if frames:
+        properties["frames"] = frames
+    return properties
 
 
 def fill_in_margins(fig_dict: dict[str, Any]) -> None:

@@ -25,6 +25,7 @@ from shiny.module import ResolvedId
 from shiny.session import Session, session_context
 
 from ._extrema import ExtremaIndex
+from ._snapshot import snapshot
 from ._views import VIEW_INPUT_SUFFIX, attribute_paths, output_view, per_point_attributes
 
 # Name of the in-place update method that carries a view's sample to the browser.
@@ -145,6 +146,14 @@ def as_array(value: Any) -> np.ndarray:
         return out
 
 
+def _owned(values: np.ndarray, source: Any) -> np.ndarray:
+    """``values``, which is ``as_array(source)``, sharing nothing that can change with it."""
+    if values.dtype.hasobject:
+        return snapshot(values)
+    # Converting a list or base64 has already made an array of its own.
+    return values if isinstance(source, (list, tuple, Mapping)) else values.copy()
+
+
 def _wall_clock(value: Any) -> np.datetime64:
     """One date as numpy, at the wall-clock time plotly.js draws; it ignores UTC offsets."""
     if isinstance(value, datetime.datetime) and value.tzinfo is not None:
@@ -152,13 +161,13 @@ def _wall_clock(value: Any) -> np.datetime64:
     return np.datetime64(value, "us")
 
 
-def axis_coordinates(x: np.ndarray, *, copy: bool = True) -> np.ndarray:
+def axis_coordinates(x: np.ndarray) -> np.ndarray:
     """
-    ``x`` in the unit plotly.js computes with on its axis: numbers as they are, dates as
-    milliseconds since the epoch of their wall-clock time.
+    ``x`` in the unit plotly.js computes with on its axis: numbers as they are (floats are
+    ``x`` itself, not a copy), dates as milliseconds since the epoch of their wall-clock time.
     """
     if x.dtype.kind in "iuf":
-        return x.astype(float, copy=copy)
+        return x.astype(float, copy=False)
     if x.dtype.kind == "M":
         if np.isnat(x).any():
             raise Ineligible("x holds a missing date (NaT)")
@@ -328,9 +337,10 @@ class Record:
         return {index: frozenset(s.arrays) for index, s in self.series.items()}
 
 
-def _numbers(values: np.ndarray, what: str, *, copy: bool = True) -> np.ndarray:
+def _numbers(values: np.ndarray, what: str) -> np.ndarray:
+    """``values`` as floats: ``values`` itself when it holds those already."""
     if values.dtype.kind in "iuf":
-        return values.astype(float, copy=copy)
+        return values.astype(float, copy=False)
     if values.dtype.kind == "O":
         try:
             return values.astype(float)  # None becomes NaN, a gap, as plotly draws it
@@ -339,10 +349,14 @@ def _numbers(values: np.ndarray, what: str, *, copy: bool = True) -> np.ndarray:
     raise Ineligible(f"{what} is not numbers")
 
 
-def _series(
-    trace: Mapping[str, Any], budget: int, log_y: bool, *, owned_arrays: bool
-) -> Series | None:
-    """The full data of ``trace``, or None when it is short enough to send whole."""
+def _series(trace: Mapping[str, Any], budget: int, log_y: bool) -> Series | None:
+    """
+    The full data of ``trace``, or None when it is short enough to send whole.
+
+    The series outlives the render and the trace is the caller's, so it owns every array it
+    keeps. Coordinates and numbers are derived from those, and share their buffers where
+    they can.
+    """
     if trace.get("y") is None:
         return None
     y = as_array(trace["y"])
@@ -359,19 +373,18 @@ def _series(
         x = as_array(trace["x"])
         if x.ndim != 1 or len(x) != n:
             raise Ineligible("its x and y differ in length")
-        coords = axis_coordinates(x, copy=not owned_arrays)
+        x = _owned(x, trace["x"])
+        coords = axis_coordinates(x)
     if not np.isfinite(coords).all():
         raise Ineligible("x holds a missing or infinite value")
     if (coords[1:] < coords[:-1]).any():
         raise Ineligible("x is not sorted (in the wall-clock time plotly.js draws)")
-    # Figure component serialization already copied its arrays. Reuse those snapshots,
-    # but retain independent coordinates/numbers for caller-owned dictionary arrays.
-    # Log masking always needs a separate writable copy, including for owned snapshots.
-    y_numbers = _numbers(y, "y", copy=not owned_arrays or log_y)
+    y = _owned(y, trace["y"])
+    y_numbers = _numbers(y, "y")
     if log_y:
         # A log axis cannot place a value at or below zero, so plotly breaks the line
-        # there, the same as at a NaN.
-        y_numbers[y_numbers <= 0] = np.nan
+        # there, the same as at a NaN. The points still carry the values they had.
+        y_numbers = np.where(y_numbers <= 0, np.nan, y_numbers)
     arrays = {"x": x, "y": y}
     for path in per_point_attributes() - {"x", "y"}:
         value = _get(trace, path)
@@ -379,7 +392,7 @@ def _series(
             continue
         values = as_array(value)
         if values.ndim >= 1 and len(values) == n:
-            arrays[path] = values
+            arrays[path] = _owned(values, value)
     selected = trace.get("selectedpoints")
     return Series(
         axis=_x_axis(trace),
@@ -436,16 +449,13 @@ def _check_trace(
             raise Ineligible("local controls can change its axis type or rangeslider")
 
 
-def resample_figure(
-    fig_dict: dict[str, Any], budget: int, *, owned_arrays: bool = False
-) -> tuple[dict[str, Any], Record]:
+def resample_figure(fig_dict: dict[str, Any], budget: int) -> tuple[dict[str, Any], Record]:
     """
     ``fig_dict`` with each long eligible trace replaced by a full-range sample, and the
     record of the full data behind them. A long trace that cannot be resampled is sent
     whole, with a warning that names it and says why.
 
-    ``owned_arrays`` is reserved for the renderer's copied Figure components: their
-    native arrays can serve as the record's snapshots without another conversion copy.
+    ``fig_dict`` is not written to, and the record shares no data with it.
     """
     data = list(fig_dict.get("data") or [])
     layout = fig_dict.get("layout") or {}
@@ -492,7 +502,7 @@ def resample_figure(
             continue
         try:
             log_y = _axis_layout(layout, _y_axis(trace)).get("type") == "log"
-            series = _series(trace, budget, log_y, owned_arrays=owned_arrays)
+            series = _series(trace, budget, log_y)
             if series is None:
                 continue
             if fig_dict.get("frames") or local_data:
