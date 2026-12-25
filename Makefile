@@ -1,5 +1,5 @@
 .PHONY: sync lock-check browsers lint fmt typecheck test test-browser test-all build check-wheel \
-	check-floor bench bench-compression bench-first-plot bench-dashboard bench-burst bench-reactive-dashboard bench-events bench-resample bench-realworld bench-updates bench-drawing check version check-version release-notes publish clean \
+	check-floor bench bench-compression bench-first-plot bench-dashboard bench-burst bench-reactive-dashboard bench-events bench-render bench-resample bench-realworld bench-updates bench-drawing check version check-version release-notes publish clean \
 	site site-check site-verify release-patch release-minor release-major
 
 # Every CI step is one of these targets; the workflows only call make.
@@ -111,6 +111,11 @@ bench-compression:
 # Measures selected-event cost on a dense trace with and without event caps.
 bench-events:
 	uv run python -m bench.events $(BENCH_ARGS)
+
+# Server cost of one render for figures of different shapes, without resampling; hashes
+# show whether two versions send the same figure. No browser or result file required.
+bench-render:
+	uv run python -m bench.render $(BENCH_ARGS)
 
 # Server render, sampling, and broad view-update timings; hashes verify that lazy
 # indexing preserves the direct sampler's payload. No browser or result file required.

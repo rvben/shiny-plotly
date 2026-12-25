@@ -578,6 +578,7 @@ make browsers    # playwright install chromium, once
 make check       # lint, typecheck, unit + e2e tests, browser tests, wheel check, floor check
 make bench       # the shinywidgets comparison above, on this machine
 make bench-events  # what a selection over a dense trace costs, capped and uncapped
+make bench-render  # what one render costs on the server, by shape of figure
 make bench-resample  # server rendering, sampling, and repeated broad views
 ```
 

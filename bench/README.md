@@ -5,6 +5,43 @@ comparisons. Server transform time and browser interaction latency are different
 measurements. Results go to stdout; --output writes a local JSON artifact. Keep
 downloaded fixtures and generated results outside Git.
 
+## Server cost of a render
+
+`make bench-render` times `render_plotly().transform`, from the figure an app returns to
+the value Shiny sends, for ten shapes of figure: lists, numpy arrays, pandas text columns,
+dates, many traces and a heatmap. Shiny's own encoding of that value is timed beside it.
+Neither the network nor plotly.js is included. To compare two commits, run it once from
+each checkout:
+
+    make bench-render BENCH_ARGS="--repeats 300 --label before --output /tmp/before.json"
+
+Times are CPU time of the thread, which other work on the machine disturbs less than
+elapsed time. `figure_sha256` is taken from the parsed figure, so it is equal when the
+browser receives the same one, however the JSON is spelled.
+
+Reading the figure in place, compared with 0.6.0, which copied it first (Python 3.14,
+plotly 6.9.0, Apple silicon laptop, 2026-12-25; median of three runs of 300 repeats):
+
+| Figure | 0.6.0 | In place | Render | With Shiny's encoding |
+|---|---|---|---|---|
+| bar, 12 labels | 362 µs | 105 µs | 3.4x | 3.2x |
+| bar, text column | 610 µs | 143 µs | 4.3x | 4.0x |
+| 5 scatters, text in hover | 3313 µs | 723 µs | 4.6x | 3.9x |
+| line, list of 100 | 408 µs | 108 µs | 3.8x | 3.5x |
+| line, list of 2,000 | 885 µs | 177 µs | 5.0x | 4.3x |
+| 2 lines, arrays of 1,000 | 519 µs | 241 µs | 2.2x | 1.9x |
+| 50 lines, lists of 250 | 4142 µs | 796 µs | 5.2x | 3.7x |
+| line, 10,000 dates | 978 µs | 669 µs | 1.5x | 1.3x |
+| heatmap, 200 x 200 | 1541 µs | 1206 µs | 1.3x | 1.2x |
+| line, arrays of 100,000 | 2777 µs | 2362 µs | 1.2x | 1.1x |
+| geometric mean | | | 2.8x | 2.5x |
+
+Figures with large arrays gain least: base64, plotly's JSON and its HTML escaping, and
+Shiny's encoding of the message are still paid, and they grow with the data. The browser's
+share, usually the larger part of a redraw, is unchanged.
+
+## Sampling
+
 The synthetic sampler benchmark can use native microsecond or nanosecond dates:
 
     make bench-resample BENCH_ARGS="--points 5000000 --date-unit us --repeats 15"
