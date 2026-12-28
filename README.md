@@ -24,6 +24,13 @@ def sales():
 
 That is the whole API surface for the common case. The figure travels as plotly's own JSON over Shiny's websocket; a small output binding draws it with `Plotly.newPlot` the first time and `Plotly.react` on every re-render, into one graph div it keeps. No ipywidgets, no kernel comm, no anywidget. Every render replaces the figure, which is how most dashboards already use `@render_widget`; zoom and pan survive it when the figure sets `layout.uirevision`.
 
+**Plotting a long time series?** Install `shiny-plotly[resample]` and start with
+`@render_plotly(resample=2000)` on a line chart with sorted x values. The browser
+draws an overview that keeps peaks and gaps. Zoom in to see finer detail.
+Hover and selection cover the points on screen. For an append-only stream,
+use `extend_traces` with a bounded window on an unsampled output.
+[Try the million-point example](#long-series-resampling-on-zoom).
+
 ## Why
 
 `shinywidgets` renders a plotly figure by wrapping it in a `FigureWidget` and shipping it through the ipywidgets comm protocol. That machinery earns its keep when the app mutates a figure in place (`fig.data[0].y = ...`) and wants the browser to patch it. Most Shiny apps do not do that; they rebuild the figure inside a reactive function and let Shiny re-render the output. For those apps the widget layer is overhead:
@@ -170,7 +177,14 @@ Each `scatter` or `scattergl` trace with more points than `resample` is drawn as
 - A trace that cannot be sampled faithfully is sent whole, with one warning per render naming it and the reason: x that is not sorted (after converting times to the wall clock plotly.js draws), not numbers or dates, or missing values; y that is not numbers; stacking (`stackgroup`) or a `tonext` fill on its subplot; `xperiod`; per-point error bars; a non-gregorian `xcalendar`; an axis of category type; an x axis with a rangeslider, which would show only the sample. Figures with animation frames or local buttons/sliders using `restyle`, `update`, or `animate` also send their long traces whole, since those controls can replace data without updating the server's sample. Local relayout controls that change a sampled axis's type or rangeslider also fall back to the full trace; local zoom controls remain supported.
 - In-place updates that would put the full data and the drawn sample out of step raise `ValueError`: `extend_traces`, `prepend_traces`, `add_traces` and `delete_traces` on the output, a `restyle` of x, y or any per-point attribute of a resampled trace, of `type`, `fill`, `stackgroup` or the axes of any trace, and a `relayout` of a resampled axis's `type` (or an x axis's `rangeslider`). A restyle of a colour, a line width or a name, and any other relayout, work as usual. To change the data, re-render.
 
-A runnable version with a million points is `examples/resample_app.py`.
+Run the [million-point example](examples/resample_app.py) from a checkout:
+
+```bash
+uv run --extra resample shiny run examples/resample_app.py
+```
+
+Zoom in around noon on January 5 to isolate a one-second spike. The missing
+readings on January 8 should leave a break in the line at every zoom level.
 
 Repeated broad zooms and pans of very long traces can build a small extrema index on the
 third broad view. This adds a one-time build cost and about 0.25–0.375 bytes per source

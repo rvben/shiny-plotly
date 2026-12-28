@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Resampling long lines with missing readings masks the data in batches, reducing temporary memory use while preserving extrema and gaps.
 - `render_plotly` reads a figure in place and serializes it before anything else can run, instead of copying it first. The server-side work of a render is 2.8 times faster on average over the ten figures of `make bench-render`, from 1.2 times for a line of 100,000 points to 5.2 times for 50 short ones: a small chart takes about 0.1 ms instead of 0.4 ms. The time plotly.js needs to draw is unchanged.
 - Text columns and pandas timestamps, which most plotly express figures hold, no longer send the whole figure through plotly's slower encoder. A date column beside them is written as `2026-01-01T00:00:00`, as it already was in figures without text, and no longer as `2026-01-01T00:00:00.000000` or, for whole days, `2026-01-01`. It is the same moment on a date axis; the text differs where a date is shown as it was sent, such as in `customdata`.
 - Resampling copies the arrays it retains and no others, so a render no longer copies the rest of the figure.

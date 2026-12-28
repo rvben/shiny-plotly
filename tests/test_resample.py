@@ -135,6 +135,30 @@ def test_the_sample_draws_the_same_gaps_as_the_data():
         assert np.all(np.isfinite(y[a : b + 1]))
 
 
+def test_large_gapped_sample_avoids_a_full_float_copy():
+    import tracemalloc
+
+    # Include a whole missing bucket, separated ties and a partial final bucket.
+    y = np.arange(3_000_001, dtype=float) % 17
+    y[499_000:505_000] = np.nan
+    y[1_500_000] = np.inf
+    y[-3] = 100
+    y.flags.writeable = False
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        tracemalloc.reset_peak()
+        kept = sample(y, budget=2000)
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+    assert peak < y.nbytes // 2
+    assert kept.tolist() == reference_sample(y, 2000, False)
+
+
 def test_five_million_points_sample_quickly():
     import time
 

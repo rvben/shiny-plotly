@@ -53,6 +53,8 @@ def workload(
         y[::100_003] = np.nan
     elif kind == "dense":
         y[::3] = np.nan
+    elif kind == "irregular":
+        y[np.random.default_rng(42).random(points) < 0.05] = np.nan
     elif kind == "missing":
         y[:] = np.nan
     if date_unit is not None:
@@ -139,7 +141,7 @@ def main() -> None:
         "workloads": [
             workload(n, kind, args.budget, args.repeats, args.date_unit)
             for n in args.points
-            for kind in ("finite", "sparse", "dense", "missing")
+            for kind in ("finite", "sparse", "dense", "irregular", "missing")
         ],
     }
     encoded = json.dumps(result, indent=2) + "\n"

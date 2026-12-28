@@ -42,7 +42,11 @@ share, usually the larger part of a redraw, is unchanged.
 
 ## Sampling
 
-The synthetic sampler benchmark can use native microsecond or nanosecond dates:
+The sampler benchmark covers complete lines, occasional gaps, every third
+reading missing, 5% randomly missing readings with a fixed seed, and empty
+series of missing values. Compare the sample, render and view hashes across
+runs to check that the same points reach the browser. The benchmark can use
+native microsecond or nanosecond dates:
 
     make bench-resample BENCH_ARGS="--points 5000000 --date-unit us --repeats 15"
 

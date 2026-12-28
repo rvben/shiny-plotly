@@ -77,34 +77,35 @@ def sample(y: Any, budget: int, *, connectgaps: bool = False) -> np.ndarray:
     # over buckets. Finite data needs no full-size work buffers or masked copies.
     width = -(-len(interior) // ((budget - 2) // 2))
     count = -(-len(interior) // width)
-    rows = np.arange(count)
-    if all_finite:
-        # Full buckets are views; reduce the partial final bucket separately so it
-        # needs no padding. argmin/argmax keep the first occurrence of tied extrema.
-        full = len(interior) // width
-        buckets = interior[: full * width].reshape(full, width)
-        low_at = np.empty(count, dtype=np.intp)
-        high_at = np.empty(count, dtype=np.intp)
-        low_at[:full] = buckets.argmin(axis=1)
-        high_at[:full] = buckets.argmax(axis=1)
-        if full < count:
-            tail = interior[full * width :]
+    full = len(interior) // width
+    low_at = np.empty(count, dtype=np.intp)
+    high_at = np.empty(count, dtype=np.intp)
+    inside = finite[1:-1]
+    # Keep whole buckets together so ties always pick the first index. Mask at most
+    # 4 MiB of float64 values at once, or one bucket if it is wider than that.
+    batch = full if all_finite else max(1, 524_288 // width)
+    for left in range(0, full, batch):
+        right = min(left + batch, full)
+        section = slice(left * width, right * width)
+        buckets = interior[section].reshape(-1, width)
+        mask = inside[section].reshape(-1, width)
+        if all_finite or mask.all():
+            low_at[left:right] = buckets.argmin(axis=1)
+            high_at[left:right] = buckets.argmax(axis=1)
+        else:
+            low_at[left:right] = np.where(mask, buckets, np.inf).argmin(axis=1)
+            high_at[left:right] = np.where(mask, buckets, -np.inf).argmax(axis=1)
+    if full < count:
+        tail = interior[full * width :]
+        if all_finite:
             low_at[-1], high_at[-1] = tail.argmin(), tail.argmax()
-        has_value = np.ones(count, dtype=bool)
-    else:
-        # Reuse one buffer for both reductions, changing only gaps and padding from
-        # +inf to -inf between them. The original values are never written to.
-        inside = finite[1:-1]
-        work = np.full(count * width, np.inf)
-        np.copyto(work[: len(interior)], interior, where=inside)
-        buckets = work.reshape(count, width)
-        low_at = buckets.argmin(axis=1)
-        # An all-gap bucket contributes no finite extrema; its gap is found below.
-        has_value = np.isfinite(buckets[rows, low_at])
-        work[: len(interior)][~inside] = -np.inf
-        work[len(interior) :] = -np.inf
-        high_at = buckets.argmax(axis=1)
-    starts = 1 + rows * width
+        else:
+            valid = inside[full * width :]
+            low_at[-1] = np.where(valid, tail, np.inf).argmin()
+            high_at[-1] = np.where(valid, tail, -np.inf).argmax()
+    starts = 1 + np.arange(count) * width
+    # An all-gap bucket contributes no finite extrema. Its gap is found below.
+    has_value = finite[starts + low_at]
     extremes = np.concatenate([(starts + low_at)[has_value], (starts + high_at)[has_value]])
     kept = np.unique(np.concatenate([[0, n - 1], extremes]))
     if connectgaps or all_finite:
