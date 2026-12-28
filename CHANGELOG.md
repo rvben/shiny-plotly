@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1](https://github.com/rvben/shiny-plotly/compare/v0.6.0...v0.6.1) - 2026-12-28
+
 ### Changed
 
 - Resampling long lines with missing readings masks the data in batches, reducing temporary memory use while preserving extrema and gaps.
@@ -17,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A missing date in a numpy or pandas date column is sent as missing. In a figure without text columns it could arrive as a date in 1677 (nanoseconds, the default of pandas 2) or 1970 (whole days), which stretched the axis.
+- **ci**: test the Pages demo before merging dependencies ([711262c](https://github.com/rvben/shiny-plotly/commit/711262c062862f3178cecea38b5b0dcb0763f43d))
+- **ci**: run both Pages probes through one entry point ([0d3af38](https://github.com/rvben/shiny-plotly/commit/0d3af38b972a7971e932970025b785c727cd9629))
 
 ## [0.6.0](https://github.com/rvben/shiny-plotly/compare/v0.5.0...v0.6.0) - 2026-10-08
 
