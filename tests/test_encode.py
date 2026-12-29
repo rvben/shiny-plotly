@@ -374,3 +374,41 @@ def test_a_figure_changed_while_the_templates_are_sent_is_sent_as_it_was(monkeyp
         return await render
 
     assert json.loads(run(scenario())["figure"]) == expected
+
+
+def test_columns_in_update_arguments_keep_gaps_and_offsets(engine):
+    values = {
+        "x": [pd.to_datetime(["2026-01-01", None])],
+        "customdata": [pd.Series(pd.to_datetime(["2026-01-01", None], utc=True))],
+        "text": [pd.Series(["hi", pd.NA], dtype="string")],
+        "y": [pd.Series([2, 3])],
+        "meta": [pd.Timestamp("2026-01-01T04:05:06.112233445Z")],
+    }
+    encoded = pio.json.to_json_plotly(prepare(values, encode=False))
+    assert isinstance(encoded, str)
+    sent = json.loads(encoded)
+    assert sent["x"][0][0].startswith("2026-01-01")
+    assert sent["x"][0][1] in (None, "NaT")
+    assert sent["customdata"] == [["2026-01-01T00:00:00+00:00", None]]
+    assert sent["text"] == [["hi", None]]
+    assert sent["y"] == [[2, 3]]
+    assert sent["meta"] == ["2026-01-01T04:05:06.112233445+00:00"]
+
+
+@pytest.mark.parametrize("path", ["map.layers", "map.layers[0].source", "geojson.features"])
+def test_map_updates_do_not_walk_geojson(path):
+    class Coordinates(list):
+        def __iter__(self):
+            pytest.fail("walked coordinates")
+
+    data = {path: {"coordinates": Coordinates([[1, 2]])}}
+    assert prepare(data, encode=False) is data
+
+
+@pytest.mark.parametrize("unit", ["ns", "us"])
+def test_duration_columns_remain_iso_durations(engine, unit):
+    times = pd.to_timedelta(["2 days 01:02:03", None]).astype(f"timedelta64[{unit}]")
+    args = prepare([times, pd.Series(times)], encode=False)
+    encoded = pio.json.to_json_plotly(args)
+    assert isinstance(encoded, str)
+    assert json.loads(encoded) == [["P2DT1H2M3S", None]] * 2

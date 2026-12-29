@@ -229,3 +229,49 @@ def test_update_requires_restyle_or_relayout():
 def test_outside_a_session_it_fails_loudly():
     with pytest.raises(RuntimeError):
         run(relayout("fig", {"title.text": "x"}))
+
+
+@pytest.mark.parametrize("engine", ["json", "orjson"])
+def test_updates_preserve_missing_dates_and_numeric_gaps(engine, monkeypatch):
+    from plotly.io.json import config
+
+    if engine == "orjson":
+        pytest.importorskip("orjson")
+    monkeypatch.setattr(config, "default_engine", engine)
+    np = pytest.importorskip("numpy")
+    dates = np.array(["2026-01-01", "NaT"], dtype="datetime64[ns]")
+    data = {"x": [dates], "y": [np.array([1.5, np.nan])]}
+
+    def server(input, output, session):
+        @reactive.effect
+        async def send():
+            await extend_traces("fig", data, indices=0)
+            await update(
+                "fig",
+                restyle={"text": [np.array(["a", "b"], dtype=object)]},
+                relayout={"xaxis.range": dates},
+                indices=0,
+            )
+
+    with (
+        TestClient(App(ui.page_fluid(output_plotly("fig")), server)) as client,
+        client.websocket_connect("/websocket/") as ws,
+    ):
+        ws.receive_json()
+        ws.send_json({"method": "init", "data": {}})
+        received = []
+        for _ in range(20):
+            message = ws.receive_json()
+            if "shiny-plotly" in message.get("custom", {}):
+                received.append(json.loads(message["custom"]["shiny-plotly"]["args"]))
+            if len(received) == 2 or message.get("busy") == "idle":
+                break
+
+    extended, updated = received
+    assert extended[0]["x"][0][0].startswith("2026-01-01")
+    assert extended[0]["x"][0][1] == "NaT"
+    assert extended[0]["y"] == [[1.5, None]]
+    assert updated[0]["text"] == [["a", "b"]]
+    assert updated[1]["xaxis.range"] == extended[0]["x"][0]
+    assert data["x"][0] is dates
+    assert np.isnat(dates[1])

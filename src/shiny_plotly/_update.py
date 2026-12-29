@@ -23,6 +23,7 @@ from plotly.io.json import to_json_plotly
 from shiny.session import Session, require_active_session
 
 from ._bundle import check_style, check_trace_types, trace_types
+from ._encode import prepare
 from ._validate import as_int, as_positive_int
 from ._views import check_update
 
@@ -80,10 +81,12 @@ def _traces(traces: Trace | Sequence[Trace]) -> list[Any]:
 
 async def _send(id: str, method: str, args: Sequence[Any], session: Session | None) -> None:
     session = require_active_session(session)
-    check_update(session, session.ns(id), method, args)
-    # Serialised by plotly, like the figure itself, so numpy arrays, pandas columns and
-    # datetimes in the update are encoded the way plotly.js expects.
-    message = {"id": session.ns(id), "method": method, "args": to_json_plotly(list(args))}
+    name = session.ns(id)
+    check_update(session, name, method, args)
+    # Prepare dates and text as for a full render. Plotly.js updates need plain
+    # arrays, including when a trace was originally drawn from binary data.
+    values = prepare(list(args), encode=False)
+    message = {"id": name, "method": method, "args": to_json_plotly(values)}
     await session.send_custom_message(MESSAGE_TYPE, message)
 
 

@@ -24,6 +24,12 @@ _SCALARS = frozenset({str, int, float, bool, type(None)})
 _CONTAINERS = (dict, list, tuple)
 
 
+@lru_cache(maxsize=1024)
+def _map_path(key: str) -> bool:
+    """Plotly relayout keys can address the map data inside a layer directly."""
+    return any(part.partition("[")[0] in {"geojson", "layers", "layer"} for part in key.split("."))
+
+
 def prepare(value: Any, *, encode: bool) -> Any:
     """
     ``value`` with the numpy and pandas values plotly's encoder is slow at, or wrong about,
@@ -37,6 +43,8 @@ def prepare(value: Any, *, encode: bool) -> Any:
         replaced: dict[Any, Any] = {}
         for key, item in value.items():
             if type(item) in _SCALARS:
+                continue
+            if not encode and isinstance(key, str) and _map_path(key):
                 continue
             if _is_skipped_key(key):
                 if key != "range":
@@ -104,8 +112,17 @@ def _plain(value: Any) -> Any:
             if all(map(_is_written_well, set(map(type, value.flat)))):
                 return items
             return prepare(items, encode=False)
-    elif pandas is not None and type(value) is pandas.Timestamp:
-        return value.to_pydatetime()
+    elif pandas is not None:
+        if type(value) is pandas.Timestamp:
+            return value.isoformat() if value.nanosecond else value.to_pydatetime()
+        if isinstance(value, (pandas.Series, pandas.Index)):
+            if value.dtype.kind == "m":
+                # NumPy converts durations to integers or datetime.timedelta depending on units.
+                return [None if pandas.isna(t) else t.isoformat() for t in value]
+            # An extension dtype may carry a timezone or an explicit missing-value mask.
+            if isinstance(value.dtype, pandas.api.extensions.ExtensionDtype):
+                return _plain(value.to_numpy(dtype=object, na_value=None))
+            return _plain(value.to_numpy())
     return value
 
 
@@ -120,4 +137,6 @@ def _is_written_well(kind: type) -> bool:
     replaced = _CONTAINERS
     if numpy is not None:
         replaced += (numpy.ndarray, numpy.datetime64)
-    return not issubclass(kind, replaced) and (pandas is None or kind is not pandas.Timestamp)
+    if pandas is not None:
+        replaced += (pandas.Series, pandas.Index, pandas.Timestamp)
+    return not issubclass(kind, replaced)
