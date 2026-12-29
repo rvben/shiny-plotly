@@ -278,7 +278,7 @@ def test_updates_preserve_missing_dates_and_numeric_gaps(engine, monkeypatch):
 
 
 def test_plain_updates_take_one_pass_and_nested_dates_still_get_prepared(monkeypatch):
-    from plotly.io.json import config, to_json_plotly
+    from plotly.io.json import config
 
     from shiny_plotly import _update
 
@@ -318,6 +318,6 @@ def test_plain_updates_take_one_pass_and_nested_dates_still_get_prepared(monkeyp
     assert json.loads(sink.args)[0]["y"][0][-1] == "NaT"
     text = {"text": ["</script>\u2028\u2029"]}
     run(update("fig", restyle=text, session=session))
-    assert json.loads(sink.args) == json.loads(to_json_plotly([text, {}]))
+    assert json.loads(sink.args) == [text, {}]
     assert not any(char in sink.args for char in "<>/\u2028\u2029")
     assert len(prepared) == 0

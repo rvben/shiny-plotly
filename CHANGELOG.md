@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2](https://github.com/rvben/shiny-plotly/compare/v0.6.1...v0.6.2) - 2026-12-29
+
+### Fixed
+
+- preserve missing dates and speed up mixed-column Plotly updates ([9fb672b](https://github.com/rvben/shiny-plotly/commit/9fb672b0ddce325dd104d475f0f14dd94445c27f))
+
+### Performance
+
+- serialize plain Plotly update lists in one pass with orjson ([c3d84d1](https://github.com/rvben/shiny-plotly/commit/c3d84d136c8135dd9a1ba87e2f9ec195ce6d1a37))
+
 ## [0.6.1](https://github.com/rvben/shiny-plotly/compare/v0.6.0...v0.6.1) - 2026-12-28
 
 ### Changed
