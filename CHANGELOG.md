@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.3](https://github.com/rvben/shiny-plotly/compare/v0.6.2...v0.6.3) - 2026-12-29
+
+### Fixed
+
+- preserve resampled NumPy arrays with non-native byte order ([cc332f7](https://github.com/rvben/shiny-plotly/commit/cc332f7a071f5dedb6de3343cd92cfd10631e2d5))
+
+### Performance
+
+- batch shared-grid zooms and speed up numeric Plotly updates ([1922e8e](https://github.com/rvben/shiny-plotly/commit/1922e8efb92b9084d4a54f35978a678d66771e86))
+
 ## [0.6.2](https://github.com/rvben/shiny-plotly/compare/v0.6.1...v0.6.2) - 2026-12-29
 
 ### Fixed
