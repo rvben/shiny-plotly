@@ -814,7 +814,12 @@ def make_resample_app() -> App:
         @render_plotly(resample=100, events="click")
         def clicks():
             x = np.arange(5000)
-            return go.Figure(go.Scatter(x=x, y=np.sin(x / 10.0), mode="markers", customdata=x))
+            return go.Figure(
+                [
+                    go.Scatter(x=x, y=np.sin(x / (10.0 + i)) + 3 * i, mode="markers", customdata=x)
+                    for i in range(4)
+                ]
+            ).update_layout(showlegend=False)
 
         @render.text
         def click_out():

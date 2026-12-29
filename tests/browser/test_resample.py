@@ -151,6 +151,15 @@ def test_a_click_reports_the_point_by_its_place_in_the_full_data(app: Page):
     assert point["pointNumber"] == point["customdata"] == point["x"] == 2003
 
 
+def test_shared_grid_zoom_preserves_each_traces_points_and_customdata(app: Page):
+    relayout(app, "clicks", {"xaxis.range": [100, 900]})
+    for i in range(4):
+        wait_for_x(app, "clicks", 99, 901, index=i)
+        y = np.sin(np.arange(99, 902) / (10.0 + i)) + 3 * i
+        expected = (99 + sample(y, 100)).tolist()
+        assert drawn(app, "clicks", i, "x") == drawn(app, "clicks", i, "customdata") == expected
+
+
 def test_a_re_render_keeps_the_zoom_and_samples_it_from_the_new_data(app: Page):
     relayout(app, "big", {"xaxis.range": [40_000.5, 40_100.5]})
     wait_for_x(app, "big", 40_000, 40_101)

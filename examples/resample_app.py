@@ -6,7 +6,7 @@ the detail is there at any zoom: the one-second glitch at 12:00 on day 5 shows a
 in the overview and as a single point when zoomed in, and the sensor outage on day 8 is a
 gap at every zoom. A click reports the clicked point's position in the full series.
 
-Run with:  uv run --with 'shiny-plotly[resample]' shiny run examples/resample_app.py
+Run with `uv run --with shiny-plotly --with 'numpy>=1.26' shiny run examples/resample_app.py`.
 """
 
 import numpy as np

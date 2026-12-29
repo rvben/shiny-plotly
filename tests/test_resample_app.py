@@ -340,7 +340,7 @@ def test_resample_takes_a_numpy_integer_and_defaults_to_off():
 def test_resample_without_numpy_says_what_to_install(monkeypatch):
     monkeypatch.setitem(sys.modules, "numpy", None)
 
-    with pytest.raises(ImportError, match=r"install shiny-plotly\[resample\]"):
+    with pytest.raises(ImportError, match=r"pip install 'numpy>=1\.26'"):
         render_plotly(resample=100)
 
 

@@ -24,7 +24,7 @@ def sales():
 
 That is the whole API surface for the common case. The figure travels as plotly's own JSON over Shiny's websocket; a small output binding draws it with `Plotly.newPlot` the first time and `Plotly.react` on every re-render, into one graph div it keeps. No ipywidgets, no kernel comm, no anywidget. Every render replaces the figure, which is how most dashboards already use `@render_widget`; zoom and pan survive it when the figure sets `layout.uirevision`.
 
-**Plotting a long time series?** Install `shiny-plotly[resample]` and start with
+**Plotting a long time series?** With NumPy installed, start with
 `@render_plotly(resample=2000)` on a line chart with sorted x values. The browser
 draws an overview that keeps peaks and gaps. Zoom in to see finer detail.
 Hover and selection cover the points on screen. For an append-only stream,
@@ -62,7 +62,10 @@ uv add shiny-plotly
 pip install shiny-plotly
 ```
 
-Requires Python 3.10+, `shiny>=1.0`, `plotly>=5.5`. Resampling long traces on zoom (`resample=`) also needs numpy: `uv add 'shiny-plotly[resample]'`.
+Requires Python 3.10+, `shiny>=1.0` and `plotly>=5.5`. Only `resample=` needs
+NumPy 1.26 or later. If your app already has it, no installation change is needed.
+Otherwise run `uv add 'numpy>=1.26'` or `pip install 'numpy>=1.26'`.
+Existing `shiny-plotly[resample]` installs continue to work.
 
 ## Use
 
@@ -160,6 +163,13 @@ def prices():
 
 ### Long series: resampling on zoom
 
+When several lines share the same x coordinates, shiny-plotly can process their
+zooms and pans together in small NumPy batches. This happens automatically for
+eligible data. Lines with gaps retain their individual samples and gap markers.
+For numeric x and y updates, Plotly's automatic JSON setting also lets shiny-plotly
+reuse Shiny's loaded `meteorjson` encoder when `orjson` is absent. An explicit
+Plotly encoder choice is respected.
+
 A line of a million points costs its full size on the wire and in the browser before anything is drawn, though a chart a few thousand pixels wide can show only a few thousand of them. `resample=` sends a sample instead and keeps the full data on the server:
 
 ```python
@@ -180,7 +190,7 @@ Each `scatter` or `scattergl` trace with more points than `resample` is drawn as
 Run the [million-point example](examples/resample_app.py) from a checkout:
 
 ```bash
-uv run --extra resample shiny run examples/resample_app.py
+uv run --with 'numpy>=1.26' shiny run examples/resample_app.py
 ```
 
 Zoom in around noon on January 5 to isolate a one-second spike. The missing
@@ -580,7 +590,7 @@ uv run --with shiny-plotly shiny run examples/express_app.py  # the Express flav
 uv run --with shiny-plotly shiny run examples/dark_app.py     # theme="auto" and a custom (light, dark) pair
 uv run --with shiny-plotly shiny run examples/events_app.py   # box selections over a 50k-point trace
 uv run --with shiny-plotly shiny run examples/streaming_app.py # a rolling window fed by extend_traces
-uv run --with 'shiny-plotly[resample]' shiny run examples/resample_app.py # a million points, resampled on zoom
+uv run --with shiny-plotly --with 'numpy>=1.26' shiny run examples/resample_app.py
 uvx shinylive export examples/shinylive site                  # the same package, running in the browser
 ```
 

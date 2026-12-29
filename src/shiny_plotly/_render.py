@@ -150,7 +150,7 @@ def normalize_resample(value: int | None) -> int | None:
         import numpy  # noqa: F401
     except ImportError:
         raise ImportError(
-            "render_plotly(resample=...) needs numpy; install shiny-plotly[resample]"
+            "render_plotly(resample=...) needs numpy. Run pip install 'numpy>=1.26'"
         ) from None
     return budget
 
@@ -292,8 +292,8 @@ class render_plotly(Renderer[Figure]):
         category type) is sent whole with a warning saying why. On a resampled output,
         in-place updates that would put the data and the sample out of step (extending
         or adding traces, restyling data or per-point attributes of a resampled trace,
-        changing an axis type) raise ``ValueError``; re-render instead. Needs numpy:
-        ``pip install shiny-plotly[resample]``.
+        changing an axis type) raise ``ValueError``; re-render instead. Requires NumPy
+        1.26 or later. If missing, run ``pip install 'numpy>=1.26'``.
     theme
         Make the figure follow the page's color mode, in the browser, with no server
         round-trip. ``"auto"`` uses plotly's own pair: the ``"plotly"`` template in light

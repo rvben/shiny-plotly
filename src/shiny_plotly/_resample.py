@@ -14,12 +14,15 @@ import datetime
 import math
 import sys
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import islice
 from typing import Any
 
 import numpy as np
-from plotly.io.json import to_json_plotly
+from plotly.io.json import config, to_json_plotly
+from plotly.optional_imports import get_module
 from shiny import reactive
 from shiny.module import ResolvedId
 from shiny.session import Session, session_context
@@ -46,6 +49,12 @@ _DTYPES: dict[str, Any] = {
 
 # Axis types on which an x value is a position on a continuous scale.
 _CONTINUOUS_AXES = (None, "-", "linear", "date", "log")
+
+
+def _buckets(interior: int, budget: int) -> tuple[int, int]:
+    """Reserve two endpoints and up to two extrema per bucket."""
+    width = -(-interior // ((budget - 2) // 2))
+    return width, -(-interior // width)
 
 
 def sample(y: Any, budget: int, *, connectgaps: bool = False) -> np.ndarray:
@@ -75,8 +84,7 @@ def sample(y: Any, budget: int, *, connectgaps: bool = False) -> np.ndarray:
     interior = y[1:-1]
     # Equal buckets of `width` values: vectorised reductions instead of a Python loop
     # over buckets. Finite data needs no full-size work buffers or masked copies.
-    width = -(-len(interior) // ((budget - 2) // 2))
-    count = -(-len(interior) // width)
+    width, count = _buckets(len(interior), budget)
     full = len(interior) // width
     low_at = np.empty(count, dtype=np.intp)
     high_at = np.empty(count, dtype=np.intp)
@@ -282,14 +290,18 @@ class Series:
     index_attempted: bool = False
     extrema: ExtremaIndex | None = None
 
+    def window(self, span: tuple[float, float]) -> tuple[int, int]:
+        lo, hi = min(span), max(span)
+        start = max(int(np.searchsorted(self.coords, lo, side="left")) - 1, 0)
+        stop = min(int(np.searchsorted(self.coords, hi, side="right")) + 1, len(self.coords))
+        return start, stop
+
     def pick(self, budget: int, span: tuple[float, float] | None) -> np.ndarray:
         """The indices to draw for a view of ``span`` on the axis (``None``: everything),
         reaching one point past each edge, so the line runs out of view on both sides."""
         start, stop = 0, len(self.coords)
         if span is not None:
-            lo, hi = min(span), max(span)
-            start = max(int(np.searchsorted(self.coords, lo, side="left")) - 1, 0)
-            stop = min(int(np.searchsorted(self.coords, hi, side="right")) + 1, stop)
+            start, stop = self.window(span)
             # An index pays for itself only after repeated broad views. Keep first
             # draws and narrow zooms on the direct sampler; a new render resets this
             # state. Dense gaps decline the index and are not retried.
@@ -309,6 +321,9 @@ class Series:
             out["selectedpoints"] = np.flatnonzero(np.isin(kept, self.selected)).tolist()
         return out
 
+    def update(self, kept: np.ndarray) -> dict[str, Any]:
+        return {"attributes": self.attributes(kept), "index_map": kept.tolist()}
+
 
 @dataclass
 class Record:
@@ -319,6 +334,23 @@ class Record:
     series: dict[int, Series] = field(default_factory=dict)
     # Each trace's full-range sample, drawn first and again whenever the view is reset.
     overview: dict[int, np.ndarray] = field(default_factory=dict)
+
+    @cached_property
+    def batch_grid(self) -> Series | None:
+        """One shared grid for dense rows. The record owns its data for one render."""
+        if len(self.series) < 4:
+            return None
+        first = next(iter(self.series.values()))
+        if len(first.coords) > 32_768:
+            return None
+        for series in self.series.values():
+            if (
+                series.axis != first.axis
+                or not np.array_equal(series.coords, first.coords)
+                or not np.isfinite(series.y).all()
+            ):
+                return None
+        return first
 
     def pick(self, index: int, span: tuple[float, float] | None) -> np.ndarray:
         if span is None:
@@ -552,6 +584,34 @@ def _span(value: Any) -> tuple[float, float] | None:
     return (lo, hi) if math.isfinite(lo) and math.isfinite(hi) else None
 
 
+def _batch_indices(record: Record, start: int, stop: int) -> Iterator[np.ndarray]:
+    """Reduce the same buckets as sample() across a bounded group of finite rows."""
+    interior = stop - start - 2
+    width, count = _buckets(interior, record.budget)
+    offsets = start + 1 + np.arange(count) * width
+    # Keep the float64 matrix within 512 KiB, even for hundreds of traces.
+    block = min(32, 65_536 // (count * width))
+    remaining = iter(record.series.values())
+    while rows := list(islice(remaining, block)):
+        values = np.empty((len(rows), count * width))
+        for i, series in enumerate(rows):
+            values[i, :interior] = series.y[start + 1 : stop - 1]
+            # Repeating the final value cannot move the first occurrence of an extremum.
+            values[i, interior:] = series.y[stop - 2]
+        buckets = values.reshape(len(rows), count, width)
+        low = offsets + buckets.argmin(axis=2)
+        high = offsets + buckets.argmax(axis=2)
+        # Buckets are disjoint. Only the two positions inside a bucket can tie.
+        indices = np.empty((len(rows), 2 * count + 2), dtype=np.intp)
+        indices[:, 0], indices[:, -1] = start, stop - 1
+        np.minimum(low, high, out=indices[:, 1:-1:2])
+        np.maximum(low, high, out=indices[:, 2:-1:2])
+        keep = np.ones(indices.shape, dtype=bool)
+        keep[:, 2:-1:2] = low != high
+        for row, mask in zip(indices, keep, strict=True):
+            yield row[mask]
+
+
 def view_update(record: Record, report: Any) -> dict[str, Any] | None:
     """
     For a view the browser reported, the sample of each resampled trace on a reported
@@ -561,15 +621,49 @@ def view_update(record: Record, report: Any) -> dict[str, Any] | None:
     axes = report.get("axes") if isinstance(report, Mapping) else None
     if not isinstance(axes, Mapping):
         return None
+    grid = record.batch_grid
+    if grid is not None and (span := _span(axes.get(grid.axis))) is not None:
+        start, stop = grid.window(span)
+        if stop - start > record.budget:
+            return {
+                str(index): series.update(kept)
+                for (index, series), kept in zip(
+                    record.series.items(), _batch_indices(record, start, stop), strict=True
+                )
+            }
     traces: dict[str, Any] = {}
     for index, series in record.series.items():
         if series.axis in axes:
             kept = record.pick(index, _span(axes[series.axis]))
-            traces[str(index)] = {
-                "attributes": series.attributes(kept),
-                "index_map": kept.tolist(),
-            }
+            traces[str(index)] = series.update(kept)
     return traces or None
+
+
+def _encode_view(revision: int, seq: Any, traces: dict[str, Any]) -> str:
+    """Use Shiny's loaded numeric encoder when Plotly would use the standard library."""
+    args = [revision, seq, traces]
+    codec = sys.modules.get("meteorjson")
+    if (
+        codec is not None
+        and config.default_engine == "auto"
+        and get_module("orjson") is None
+        and type(seq) is int
+        and all(_numeric_xy(trace["attributes"]) for trace in traces.values())
+    ):
+        try:
+            return codec.dumps(args, option=codec.OPT_SERIALIZE_NUMPY).decode("utf8")
+        except TypeError:
+            pass
+    return str(to_json_plotly(args))
+
+
+def _numeric_xy(attributes: dict[str, Any]) -> bool:
+    # Only internal keys and numbers can bypass Plotly's string escaping. A float32
+    # array needs Plotly's conversion to Python floats to preserve its full value.
+    return attributes.keys() == {"x", "y"} and all(
+        type(a) is np.ndarray and (a.dtype.kind in "iu" or a.dtype == np.float64)
+        for a in attributes.values()
+    )
 
 
 def watch_view(session: Session, name: str) -> None:
@@ -600,8 +694,8 @@ def watch_view(session: Session, name: str) -> None:
             traces = view_update(record, report)
             if traces is None:
                 return
-            args = [state.revision, report.get("seq"), traces]
-            message = {"id": name, "method": RESAMPLE_METHOD, "args": to_json_plotly(args)}
+            args = _encode_view(state.revision, report.get("seq"), traces)
+            message: dict[str, object] = {"id": name, "method": RESAMPLE_METHOD, "args": args}
             await root.send_custom_message("shiny-plotly", message)
 
     state.effect = _answer_view
