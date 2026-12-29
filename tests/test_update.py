@@ -275,3 +275,49 @@ def test_updates_preserve_missing_dates_and_numeric_gaps(engine, monkeypatch):
     assert updated[1]["xaxis.range"] == extended[0]["x"][0]
     assert data["x"][0] is dates
     assert np.isnat(dates[1])
+
+
+def test_plain_updates_take_one_pass_and_nested_dates_still_get_prepared(monkeypatch):
+    from plotly.io.json import config, to_json_plotly
+
+    from shiny_plotly import _update
+
+    pytest.importorskip("orjson")
+    np = pytest.importorskip("numpy")
+    monkeypatch.setattr(config, "default_engine", "orjson")
+    prepared = []
+    original = _update.prepare
+
+    def track(value, *, encode):
+        prepared.append(value)
+        return original(value, encode=encode)
+
+    monkeypatch.setattr(_update, "prepare", track)
+
+    class Sink:
+        def ns(self, name):
+            return name
+
+        def root_scope(self):
+            return self
+
+        async def send_custom_message(self, kind, message):
+            self.args = message["args"]
+
+    from typing import cast
+
+    sink = Sink()
+    session = cast(Session, sink)
+    column = [1.5, None, *range(10000)]
+    data = {"y": [column]}
+    run(update("fig", restyle=data, session=session))
+    assert json.loads(sink.args) == [data, {}]
+    assert not prepared
+    column.append(np.datetime64("NaT", "ns"))
+    run(update("fig", restyle=data, session=session))
+    assert json.loads(sink.args)[0]["y"][0][-1] == "NaT"
+    text = {"text": ["</script>\u2028\u2029"]}
+    run(update("fig", restyle=text, session=session))
+    assert json.loads(sink.args) == json.loads(to_json_plotly([text, {}]))
+    assert not any(char in sink.args for char in "<>/\u2028\u2029")
+    assert len(prepared) == 0

@@ -19,11 +19,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from plotly.io.json import to_json_plotly
+from plotly.io.json import config, to_json_plotly
+from plotly.optional_imports import get_module
 from shiny.session import Session, require_active_session
 
 from ._bundle import check_style, check_trace_types, trace_types
-from ._encode import prepare
+from ._encode import _plain, prepare
 from ._validate import as_int, as_positive_int
 from ._views import check_update
 
@@ -79,14 +80,43 @@ def _traces(traces: Trace | Sequence[Trace]) -> list[Any]:
     return out
 
 
+def _plain_column(value: Any) -> Any:
+    # A text column can follow a large list that orjson has already encoded.
+    # Hand unsupported types back to Plotly, including native numeric arrays.
+    converted = _plain(value)
+    if converted is value:
+        raise TypeError
+    return converted
+
+
+# Plotly escapes these characters in JSON strings for embedding in HTML.
+_ESCAPES = tuple((char, f"\\u{ord(char):04x}") for char in "<>/\u2028\u2029")
+
+
+def _encode_args(args: Sequence[Any]) -> str:
+    # Let orjson consume ordinary columns in one pass. Leave NumPy support off
+    # here so even a single nested NaT reaches _plain before serialization.
+    if config.default_engine in ("auto", "orjson") and (codec := get_module("orjson")):
+        try:
+            raw = codec.dumps(args, default=_plain_column)
+        except TypeError:
+            pass
+        else:
+            text = raw.decode("utf8")
+            for char, escape in _ESCAPES:
+                if char in text:
+                    text = text.replace(char, escape)
+            return text
+    return str(to_json_plotly(prepare(list(args), encode=False)))
+
+
 async def _send(id: str, method: str, args: Sequence[Any], session: Session | None) -> None:
     session = require_active_session(session)
     name = session.ns(id)
     check_update(session, name, method, args)
     # Prepare dates and text as for a full render. Plotly.js updates need plain
     # arrays, including when a trace was originally drawn from binary data.
-    values = prepare(list(args), encode=False)
-    message = {"id": name, "method": method, "args": to_json_plotly(values)}
+    message = {"id": name, "method": method, "args": _encode_args(args)}
     await session.send_custom_message(MESSAGE_TYPE, message)
 
 
