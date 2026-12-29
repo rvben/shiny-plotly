@@ -159,6 +159,10 @@ def _owned(values: np.ndarray, source: Any) -> np.ndarray:
     """``values``, which is ``as_array(source)``, sharing nothing that can change with it."""
     if values.dtype.hasobject:
         return snapshot(values)
+    # NumPy JSON encoders require native byte order. Convert while taking ownership
+    # so both the overview and every zoom can use the same copy.
+    if not values.dtype.isnative:
+        return values.astype(values.dtype.newbyteorder("="))
     # Converting a list or base64 has already made an array of its own.
     return values if isinstance(source, (list, tuple, Mapping)) else values.copy()
 

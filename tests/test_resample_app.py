@@ -355,6 +355,31 @@ def test_outside_a_session_the_overview_is_sent_with_no_revision():
     assert len(value["resample"]["index_maps"]["0"]) <= BUDGET
 
 
+def test_non_native_arrays_preserve_values_in_the_overview_and_zoom():
+    from plotly.io.json import to_json_plotly
+
+    from shiny_plotly._resample import view_update
+
+    x = np.arange(5000, dtype=np.dtype("i8").newbyteorder("S"))
+    y = (np.arange(5000) / 2).astype(np.dtype("f8").newbyteorder("S"))
+    data = {"data": [{"x": x, "y": y, "customdata": x} for _ in range(4)]}
+    x.flags.writeable = False
+    result = cast(dict[str, Any], run(render_plotly(resample=100).transform(data)))
+    first = json.loads(result["figure"])["data"][0]
+    assert first["x"] == first["customdata"] == result["resample"]["index_maps"]["0"]
+    _, record = resample_figure(data, 100)
+    zoom = view_update(record, {"axes": {"x": (300, 2400)}})
+    assert zoom is not None
+    encoded = to_json_plotly(zoom)
+    assert isinstance(encoded, str)
+    for trace in json.loads(encoded).values():
+        kept = trace["index_map"]
+        assert trace["attributes"]["x"] == trace["attributes"]["customdata"] == kept
+        assert trace["attributes"]["y"] == [i / 2 for i in kept]
+    assert not x.dtype.isnative and not y.dtype.isnative
+    np.testing.assert_array_equal(x, np.arange(5000))
+
+
 @pytest.mark.parametrize("from_dict", [False, True])
 def test_resampling_skips_full_figure_encoding_without_changing_the_sample(monkeypatch, from_dict):
     figure = long_figure()
