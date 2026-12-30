@@ -66,6 +66,26 @@ def test_shared_grid_batches_preserve_the_entire_message(rows, n, budget):
         assert to_json_plotly(actual) == to_json_plotly(expected)
 
 
+def test_only_default_x_uses_the_compact_map_on_a_shared_grid():
+    traces = lines(4, 500)
+    for t in traces:
+        del t["x"]
+    traces[1]["x"] = np.arange(500)
+    traces[2]["x0"] = 0
+    traces[3]["dx"] = 1
+    _, record = resample_figure({"data": traces}, 100)
+    axes = {"x": (20, 400)}
+    expected = direct(record, axes)
+    assert expected is not None
+    with patch.object(Series, "pick", side_effect=AssertionError("per-trace sampling")):
+        actual = view_update(record, {"axes": axes, "index_from_x": True})
+    assert actual is not None
+    assert actual["0"]["index_map"] == "x"
+    np.testing.assert_array_equal(actual["0"]["attributes"]["x"], expected["0"]["index_map"])
+    for i in ("1", "2", "3"):
+        assert to_json_plotly(actual[i]) == to_json_plotly(expected[i])
+
+
 def test_date_grid_reuses_the_overview_and_draws_each_point_on_narrow_zooms():
     traces = lines(8, 150)
     dates = np.datetime64("2026-01-01", "ms") + np.arange(150) * np.timedelta64(1, "s")

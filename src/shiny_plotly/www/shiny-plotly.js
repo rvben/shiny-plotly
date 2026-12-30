@@ -324,6 +324,7 @@
     window.Shiny.setInputValue(view.outputId + "__shiny_plotly_view", {
       revision: gd._shinyPlotlyResample.revision,
       seq: view.seq,
+      index_from_x: true,
       axes: axes
     }, { priority: "event" });
   }
@@ -378,7 +379,8 @@
         // {dtype, bdata} object is not.
         update[path][at] = plainArray(attributes[path]);
       });
-      sampled.index_maps[index] = traces[index].index_map;
+      var map = traces[index].index_map;
+      sampled.index_maps[index] = map === "x" ? update.x[at].slice() : map;
     });
     return window.Plotly.restyle(gd, update, indices);
   }

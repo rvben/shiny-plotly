@@ -55,6 +55,8 @@ def make_app(sessions: list[Session]) -> App:
         @render_plotly(resample=BUDGET)
         def fig():
             mode = input.mode() if "mode" in input else "long"
+            if mode == "implicit":
+                return {"data": [{"y": np.arange(N), "selectedpoints": [12, 700]}]}
             if mode == "empty":
                 return None
             if mode == "cancel":
@@ -195,6 +197,35 @@ def test_a_view_report_is_answered_with_a_sample_of_that_range(browser):
     assert trace["index_map"] == list(range(1000, 1032))
     assert trace["attributes"]["customdata"] == list(range(1000, 1032))
     assert list(answer["traces"]) == ["0"], "the short trace is left as drawn"
+
+
+def test_only_clients_that_support_index_from_x_receive_a_compact_reply(browser):
+    browser.value("fig")
+    browser.send(mode="implicit")
+    value = browser.until(lambda msg: "fig" in (msg.get("values") or {}))["values"]["fig"]
+    revision = value["resample"]["revision"]
+    overview = value["resample"]["index_maps"]["0"]
+    assert overview[0] == 0 and overview[-1] == N - 1
+    axes = {"x": [10, 20]}
+    browser.report("fig", revision, 1, axes)
+    original = browser.answer()["traces"]["0"]
+    assert original["index_map"] == list(range(9, 22))
+    assert original["attributes"]["selectedpoints"] == [3]
+
+    report = {"revision": revision, "seq": 2, "axes": axes, "index_from_x": True}
+    browser.send(**{"fig" + VIEW: report})
+    compact = browser.answer()["traces"]["0"]
+    assert compact["index_map"] == "x"
+    assert compact["attributes"] == original["attributes"]
+    assert compact["attributes"]["x"] == original["index_map"]
+
+    browser.send(**{"fig" + VIEW: {**report, "seq": 3, "axes": {"x": None}}})
+    reset = browser.answer()["traces"]["0"]
+    assert reset["index_map"] == "x"
+    assert reset["attributes"]["x"] == overview
+
+    browser.send(**{"fig" + VIEW: {**report, "seq": 4, "index_from_x": "false"}})
+    assert browser.answer()["traces"]["0"] == original
 
 
 def test_a_reset_view_is_answered_with_the_overview(browser):

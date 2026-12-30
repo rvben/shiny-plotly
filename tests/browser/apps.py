@@ -816,7 +816,12 @@ def make_resample_app() -> App:
             x = np.arange(5000)
             return go.Figure(
                 [
-                    go.Scatter(x=x, y=np.sin(x / (10.0 + i)) + 3 * i, mode="markers", customdata=x)
+                    go.Scatter(
+                        x=None if i == 0 else x,
+                        y=np.sin(x / (10.0 + i)) + 3 * i,
+                        mode="markers",
+                        customdata=x,
+                    )
                     for i in range(4)
                 ]
             ).update_layout(showlegend=False)

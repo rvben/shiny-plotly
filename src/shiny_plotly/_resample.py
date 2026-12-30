@@ -290,6 +290,7 @@ class Series:
     connectgaps: bool
     selected: np.ndarray | None
     y_axis: str = "y"
+    implicit_index: bool = False
     broad_views: int = 0
     index_attempted: bool = False
     extrema: ExtremaIndex | None = None
@@ -325,8 +326,13 @@ class Series:
             out["selectedpoints"] = np.flatnonzero(np.isin(kept, self.selected)).tolist()
         return out
 
-    def update(self, kept: np.ndarray) -> dict[str, Any]:
-        return {"attributes": self.attributes(kept), "index_map": kept.tolist()}
+    def update(self, kept: np.ndarray, *, index_from_x: bool) -> dict[str, Any]:
+        attributes = self.attributes(kept)
+        if index_from_x and self.implicit_index:
+            # Plotly's default x is the original point number. Send it once, as integers.
+            attributes["x"] = kept
+            return {"attributes": attributes, "index_map": "x"}
+        return {"attributes": attributes, "index_map": kept.tolist()}
 
 
 @dataclass
@@ -433,6 +439,7 @@ def _series(trace: Mapping[str, Any], budget: int, log_y: bool) -> Series | None
     selected = trace.get("selectedpoints")
     return Series(
         axis=_x_axis(trace),
+        implicit_index=trace.get("x") is None and "x0" not in trace and "dx" not in trace,
         coords=coords,
         y=y_numbers,
         arrays=arrays,
@@ -619,18 +626,19 @@ def _batch_indices(record: Record, start: int, stop: int) -> Iterator[np.ndarray
 def view_update(record: Record, report: Any) -> dict[str, Any] | None:
     """
     For a view the browser reported, the sample of each resampled trace on a reported
-    axis, by trace index: ``{"attributes": {path: values}, "index_map": [...]}``. None
-    when the report names none of those axes.
+    axis, by trace index. Clients advertising ``index_from_x`` accept ``"x"`` in place
+    of a duplicate index map. Return None when the report names none of those axes.
     """
     axes = report.get("axes") if isinstance(report, Mapping) else None
     if not isinstance(axes, Mapping):
         return None
+    index_from_x = report.get("index_from_x") is True
     grid = record.batch_grid
     if grid is not None and (span := _span(axes.get(grid.axis))) is not None:
         start, stop = grid.window(span)
         if stop - start > record.budget:
             return {
-                str(index): series.update(kept)
+                str(index): series.update(kept, index_from_x=index_from_x)
                 for (index, series), kept in zip(
                     record.series.items(), _batch_indices(record, start, stop), strict=True
                 )
@@ -639,7 +647,7 @@ def view_update(record: Record, report: Any) -> dict[str, Any] | None:
     for index, series in record.series.items():
         if series.axis in axes:
             kept = record.pick(index, _span(axes[series.axis]))
-            traces[str(index)] = series.update(kept)
+            traces[str(index)] = series.update(kept, index_from_x=index_from_x)
     return traces or None
 
 

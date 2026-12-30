@@ -151,6 +151,28 @@ def test_a_click_reports_the_point_by_its_place_in_the_full_data(app: Page):
     assert point["pointNumber"] == point["customdata"] == point["x"] == 2003
 
 
+def test_implicit_x_supplies_point_numbers_on_zoom_and_reset(page: Page, server_url: str):
+    frames: list[str | bytes] = []
+    page.on("websocket", lambda ws: ws.on("framereceived", lambda frame: frames.append(frame)))
+    page.goto(server_url + "/resample/")
+    expect(page.locator(f"#clicks {SVG}").first).to_be_visible(timeout=15_000)
+    for change, first, last in [
+        ({"xaxis.range": [100, 900]}, 99, 901),
+        ({"xaxis.autorange": True}, 0, 4999),
+    ]:
+        frames.clear()
+        relayout(page, "clicks", change)
+        wait_for_x(page, "clicks", first, last)
+        replies = [json.loads(f).get("custom", {}).get("shiny-plotly") for f in frames]
+        reply = next(r for r in replies if r and r["id"] == "clicks" and r["method"] == "resample")
+        traces = json.loads(reply["args"])[2]
+        assert traces["0"]["index_map"] == "x"
+        assert traces["1"]["index_map"] == drawn(page, "clicks", 1, "x")
+        maps = page.evaluate(f"() => {gd('clicks')}._shinyPlotlyResample.index_maps")
+        for i in range(4):
+            assert maps[str(i)] == drawn(page, "clicks", i, "customdata")
+
+
 def test_shared_grid_zoom_preserves_each_traces_points_and_customdata(app: Page):
     relayout(app, "clicks", {"xaxis.range": [100, 900]})
     for i in range(4):
