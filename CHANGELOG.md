@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4](https://github.com/rvben/shiny-plotly/compare/v0.6.3...v0.6.4) - 2026-12-30
+
+### Performance
+
+- send point numbers once when resampling traces with default x coordinates ([94dde14](https://github.com/rvben/shiny-plotly/commit/94dde14d36b62c2a1fcf2d33a4af84097f67d71b))
+
 ## [0.6.3](https://github.com/rvben/shiny-plotly/compare/v0.6.2...v0.6.3) - 2026-12-29
 
 ### Fixed
